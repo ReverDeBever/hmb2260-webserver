@@ -98,3 +98,7 @@ It builds on:
   `linux/port/`, and the basis of `linux/add-quirk.py` and `linux/hmb2260.dts`
 - [Linux](https://kernel.org) and [BusyBox](https://busybox.net) (GPL-2.0), and
   [musl](https://musl.libc.org) (MIT), downloaded during the build
+
+
+## Note
+This project is made by using claude opus 5.6 on high. This is a personal project to see what I can do with hardware that I have laying around.
