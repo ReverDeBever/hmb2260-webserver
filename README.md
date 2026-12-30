@@ -89,7 +89,10 @@ There is no password or encryption. Keep it on your home network.
 
 A backup contains the identity data of your box. **Never publish it.** `.gitignore` leaves it out.
 
-## Credits and licences
+## Licence and credits
+
+This project is licensed under the [GNU General Public License, version 2](LICENSE) (GPL-2.0).
+It builds on:
 
 - [bcm7429-linux](https://github.com/lehuymanhtan/bcm7429-linux) (GPL-2.0): the files in
   `linux/port/`, and the basis of `linux/add-quirk.py` and `linux/hmb2260.dts`
