@@ -45,7 +45,8 @@ open(f"{build}/image.bin", "wb").write(image)
 lines = []
 for seq, i in enumerate(range(0, len(image), CHUNK)):
     part = image[i:i + CHUNK]
-    lines.append(f"L{seq:04X}{zlib.crc32(part):08X}{base64.b64encode(part).decode()}")
+    crc = zlib.crc32(part, zlib.crc32(f"{seq:04X}".encode()))
+    lines.append(f"L{seq:04X}{crc:08X}{base64.b64encode(part).decode()}")
 assert len(lines) < 0x10000 and max(map(len, lines)) < 200
 lines.append(f"G{len(lines):04X}{zlib.crc32(image):08X}")
 open(f"{out}/linux.txt", "w", newline="\n").write("\n".join(lines) + "\n")

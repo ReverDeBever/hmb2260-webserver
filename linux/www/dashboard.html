@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HMB2260 dashboard</title>
+<link rel="icon" href="data:,">
+<script>
+  // Before the first paint, so the page does not flash in the wrong theme
+  try { document.documentElement.dataset.theme = localStorage.theme || 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }
+</script>
+<link rel="stylesheet" href="/dashboard.css">
+</head>
+<body>
+<header class="side">
+  <div class="brand">
+    <strong data-v="system.hostname">hmb2260</strong>
+    <span data-v="system.machine">&nbsp;</span>
+  </div>
+  <nav aria-label="Sections">
+    <a href="#overview" aria-current="true">Overview</a>
+    <a href="#history">History</a>
+    <a href="#memory">Memory</a>
+    <a href="#storage">Storage</a>
+    <a href="#network">Network</a>
+    <a href="#system">System</a>
+  </nav>
+  <div class="side-end">
+    <button type="button" id="theme">Light theme</button>
+    <a href="/">Website</a>
+  </div>
+</header>
+
+<main>
+  <div class="top">
+    <h1>System dashboard</h1>
+    <p id="link" class="link" data-state="wait" role="status"><i aria-hidden="true"></i><span>Connecting</span></p>
+  </div>
+
+  <section id="overview" aria-label="Overview" class="tiles">
+    <article class="card tile">
+      <h2>CPU usage</h2>
+      <p class="big"><span id="cpu-now">–</span></p>
+      <div class="meter" id="cpu-meter"><i></i></div>
+      <p class="sub">Load <span class="load">–</span></p>
+    </article>
+    <article class="card tile">
+      <h2>Memory in use</h2>
+      <p class="big"><span id="mem-now">–</span></p>
+      <div class="meter" id="mem-meter"><i></i></div>
+      <p class="sub" id="mem-sub">–</p>
+    </article>
+    <article class="card tile">
+      <h2>Network</h2>
+      <p class="pair"><span>Download</span><b id="rx-now">–</b></p>
+      <p class="pair"><span>Upload</span><b id="tx-now">–</b></p>
+      <p class="sub" id="net-sub">–</p>
+    </article>
+    <article class="card tile">
+      <h2>Uptime</h2>
+      <p class="big"><span id="uptime">–</span></p>
+      <p class="sub" id="temp">–</p>
+    </article>
+  </section>
+
+  <section id="history" aria-labelledby="h-history">
+    <div class="bar">
+      <h2 id="h-history">History</h2>
+      <div class="seg" role="group" aria-label="Time range">
+        <button type="button" data-minutes="5" aria-pressed="true">5 min</button>
+        <button type="button" data-minutes="15" aria-pressed="false">15 min</button>
+        <button type="button" data-minutes="30" aria-pressed="false">30 min</button>
+      </div>
+      <button type="button" id="as-table" aria-pressed="false">Show as table</button>
+    </div>
+    <div class="charts" id="charts">
+      <figure class="card"><figcaption>CPU usage</figcaption><div class="plot" id="c-cpu"></div></figure>
+      <figure class="card"><figcaption>Memory in use</figcaption><div class="plot" id="c-mem"></div></figure>
+      <figure class="card wide">
+        <figcaption>Network speed
+          <span class="legend"><span><i class="s-rx"></i>Download</span><span><i class="s-tx"></i>Upload</span></span>
+        </figcaption>
+        <div class="plot" id="c-net"></div>
+      </figure>
+    </div>
+    <div class="card scroll" id="table" hidden>
+      <table>
+        <thead><tr><th>Time</th><th class="n">CPU</th><th class="n">Memory</th><th class="n">Download</th><th class="n">Upload</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="columns">
+    <section id="memory" class="card" aria-labelledby="h-memory">
+      <h2 id="h-memory">Memory</h2>
+      <dl>
+        <dt>Total</dt><dd data-kb="memory.totalKb">–</dd>
+        <dt>In use</dt><dd data-kb="memory.usedKb">–</dd>
+        <dt>Available to programs</dt><dd data-kb="memory.availableKb">–</dd>
+        <dt>Free</dt><dd data-kb="memory.freeKb">–</dd>
+        <dt>Cached, including files</dt><dd data-kb="memory.cachedKb">–</dd>
+        <dt>Buffers</dt><dd data-kb="memory.buffersKb">–</dd>
+      </dl>
+    </section>
+
+    <section id="storage" class="card" aria-labelledby="h-storage">
+      <h2 id="h-storage">Storage</h2>
+      <div id="disks"></div>
+    </section>
+  </div>
+
+  <section id="network" class="card" aria-labelledby="h-network">
+    <h2 id="h-network">Network</h2>
+    <p class="sub">Router: <span data-v="network.gateway">–</span></p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Interface</th><th>Status</th><th>IP address</th><th>Link</th><th>MAC address</th><th class="n">Received</th><th class="n">Sent</th><th class="n">Errors</th><th class="n">Dropped</th></tr></thead>
+        <tbody id="interfaces"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="system" class="card" aria-labelledby="h-system">
+    <h2 id="h-system">System</h2>
+    <dl class="two">
+      <dt>Hostname</dt><dd data-v="system.hostname">–</dd>
+      <dt>Device</dt><dd data-v="system.machine">–</dd>
+      <dt>Linux kernel</dt><dd data-v="system.kernel">–</dd>
+      <dt>Kernel build</dt><dd data-v="system.kernelBuild">–</dd>
+      <dt>Processor</dt><dd data-v="cpu.model">–</dd>
+      <dt>Architecture</dt><dd data-v="system.architecture">–</dd>
+      <dt>Instruction sets</dt><dd data-v="cpu.instructionSet">–</dd>
+      <dt>Processor cores in use</dt><dd data-v="cpu.cores">–</dd>
+      <dt>Load over 1, 5 and 15 min</dt><dd class="load">–</dd>
+      <dt>Processes</dt><dd data-v="system.processes">–</dd>
+      <dt>Web requests served</dt><dd data-v="requests">–</dd>
+    </dl>
+  </section>
+</main>
+<noscript><p>This dashboard needs JavaScript. The raw values are at <a href="/api/status">/api/status</a>.</p></noscript>
+<script src="/dashboard.js"></script>
+</body>
+</html>

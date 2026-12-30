@@ -4,7 +4,7 @@
  * It only touches RAM and the serial port.
  *
  * Line formats (each ends with CR), kept under 200 characters for the ESP32 sketch:
- *   L<seq:4 hex><crc32 of data:8 hex><base64 of up to 138 bytes>
+ *   L<seq:4 hex><crc32 of the 4 seq digits and the data:8 hex><base64 of up to 138 bytes>
  *   G<lines:4 hex><crc32 of whole image:8 hex>
  *   B<divisor:4 hex><crc32 of those 4 digits:8 hex>
  * Replies: "A<next seq>" (received in order so far), "N<expected seq>" (resend from here),
@@ -195,13 +195,19 @@ static void crc_init(void)
 	}
 }
 
-u32 crc32(const u8 *p, u32 n)
+/* Continue a checksum; start with 0 */
+static u32 crc32_more(u32 crc, const u8 *p, u32 n)
 {
-	u32 c = ~0u;
+	u32 c = ~crc;
 
 	while (n--)
 		c = crc_table[(c ^ *p++) & 255] ^ (c >> 8);
 	return ~c;
+}
+
+u32 crc32(const u8 *p, u32 n)
+{
+	return crc32_more(0, p, n);
 }
 
 static int hex(const char *s, int digits, u32 *out)
@@ -274,7 +280,8 @@ int handle_line(struct rx *rx, const char *line, int n, char *reply)
 				return 1;
 		} else {
 			len = unbase64(line + 13, n - 13, data);
-			if (len > 0 && crc32(data, len) == crc) {
+			/* with the number included, a damaged number cannot misplace the data */
+			if (len > 0 && crc32_more(crc32((const u8 *)line + 1, 4), data, len) == crc) {
 				rx->valid = 1;
 				if (seq == rx->seq && rx->len + len <= rx->max) {
 					for (i = 0; i < len; i++)

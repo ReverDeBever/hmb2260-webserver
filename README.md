@@ -10,7 +10,8 @@ the serial port (about 30 seconds) and starts it. Linux runs entirely from memor
 ## What it does
 
 - Starts by itself after every power-up, without a PC
-- Serves the files in `linux/www`, plus `/api/status` (JSON)
+- Serves the files in `linux/www`
+- Shows a live system dashboard at `/dashboard`: CPU, memory, network, storage and half an hour of history
 - Gets its address by DHCP
 - Gives a BusyBox command line (93 commands) on the serial console
 - Drops to a slower speed on bad wiring and resumes interrupted transfers
@@ -68,6 +69,37 @@ edit `linux/www`, run `02-build.sh` and upload the sketch again.
 
 There is no password or encryption. Keep it on your home network.
 
+## Dashboard and API
+
+The dashboard asks for new values every two seconds. The box itself measures all the time and
+remembers the last 30 minutes, so the graphs are filled as soon as you open the page.
+
+`GET /api/status` returns the current values. What the box cannot tell is `null`.
+
+| Field | Meaning |
+|---|---|
+| `uptime`, `memTotalKb`, `memFreeKb`, `requests` | as in version 1.0 |
+| `sample` | number of the newest measurement |
+| `cpu` | `usagePercent` (over 2 s), `load` (1, 5, 15 min), `temperatureC`, `cores`, `model`, `instructionSet`, `bogoMips` |
+| `memory` | `totalKb`, `usedKb` (total minus available), `freeKb`, `availableKb`, `cachedKb`, `buffersKb`, `usedPercent` |
+| `network` | `gateway` and `interfaces`: `name`, `ip`, `netmask`, `mac`, `state`, `duplex`, `speedMbps`, `mtu`, `rxRate` and `txRate` (bytes per second), and `Bytes`, `Packets`, `Errors` and `Dropped` for `rx` and `tx` |
+| `system` | `hostname`, `machine`, `architecture`, `kernel`, `kernelBuild`, `processes` (kernel tasks included), `running` |
+| `filesystems` | `mount`, `device`, `type`, `totalKb`, `usedKb`, `availableKb` |
+
+`GET /api/history?since=N` returns the measurements after number `N`, or all 900 without `since`:
+
+```json
+{"intervalMs":2000,"from":0,"to":3,"cpuPercent":[0.0,1.5,0.4],"memUsedKb":[7768,7768,7780],
+ "rxRate":[120,988,460],"txRate":[0,1079,900]}
+```
+
+Limits of this box:
+
+- **No CPU temperature.** Linux has no sensor driver for this chip. If one appears under
+  `/sys/class/thermal` or `/sys/class/hwmon`, it is shown automatically.
+- **Storage means files in memory**, at most half of it. The box's flash is not visible, on purpose.
+- **One processor core and 256 MB** are in use, because the board description enables no more.
+
 ## Files
 
 | Path | Purpose |
@@ -76,6 +108,8 @@ There is no password or encryption. Keep it on your home network.
 | `HMB2260_SerialReader/` | ESP32 program that only shows the box's serial output |
 | `upload-test.ps1` | sends a tiny "hello" program to the box |
 | `linux/init.c` | process 1: web server, DHCP client |
+| `linux/metrics.h` | measurements for the dashboard, `/api/status` and `/api/history` |
+| `linux/www/` | home page and dashboard, without external libraries |
 | `linux/loader.c` | small program that receives Linux on the box |
 | `linux/upload-linux.ps1` | sends Linux from a PC instead, through either ESP32 program |
 | `linux/flash_ro.c`, `linux/backup-flash.py` | read-only flash backup (see below) |

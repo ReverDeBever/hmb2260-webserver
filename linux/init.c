@@ -2,7 +2,8 @@
  * The box's own program: init (process 1), a small static web server and two commands.
  * Built with the kernel's nolibc headers, so it needs no C library.
  *
- * Serves files from /www, plus /api/status (JSON). Read-only by design.
+ * Serves files from /www, plus /api/status and /api/history (JSON, see metrics.h).
+ * Read-only by design.
  * Gets its address by DHCP and keeps trying for as long as it takes, so it
  * also comes up when the router starts later than the box.
  * As init it also keeps a command line (BusyBox) running on the serial console.
@@ -343,59 +344,18 @@ static void send_str(int fd, const char *s)
 
 static void header(int fd, const char *status, const char *type)
 {
-	send_str(fd, "HTTP/1.1 ");
-	send_str(fd, status);
-	send_str(fd, "\r\nContent-Type: ");
-	send_str(fd, type);
-	send_str(fd, "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n");
+	static const char *const end = "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+	char h[256];
+
+	strcpy(h, "HTTP/1.1 ");
+	strcpy(h + strlen(h), status);
+	strcpy(h + strlen(h), "\r\nContent-Type: ");
+	strcpy(h + strlen(h), type);
+	strcpy(h + strlen(h), end);
+	send_str(fd, h);
 }
 
-/* Copy the first number found after `key` in a /proc file. */
-static void proc_number(const char *path, const char *key, char *out, int size)
-{
-	char buf[1024], *p;
-	int fd = open(path, O_RDONLY), n, i = 0;
-
-	strcpy(out, "0");
-	if (fd < 0)
-		return;
-	n = read(fd, buf, sizeof(buf) - 1);
-	close(fd);
-	if (n <= 0)
-		return;
-	buf[n] = 0;
-	for (p = buf; *p; p++)
-		if (!strncmp(p, key, strlen(key)))
-			break;
-	if (!*p)
-		return;
-	p += strlen(key);
-	while (*p == ' ' || *p == '\t')
-		p++;
-	while (*p >= '0' && *p <= '9' && i < size - 1)
-		out[i++] = *p++;
-	if (i)
-		out[i] = 0;
-}
-
-static void status(int fd)
-{
-	char v[24];
-
-	header(fd, "200 OK", "application/json");
-	proc_number("/proc/uptime", "", v, sizeof(v));
-	send_str(fd, "{\"uptime\":");
-	send_str(fd, v);
-	proc_number("/proc/meminfo", "MemTotal:", v, sizeof(v));
-	send_str(fd, ",\"memTotalKb\":");
-	send_str(fd, v);
-	proc_number("/proc/meminfo", "MemFree:", v, sizeof(v));
-	send_str(fd, ",\"memFreeKb\":");
-	send_str(fd, v);
-	send_str(fd, ",\"requests\":");
-	send_str(fd, itoa(requests));
-	send_str(fd, "}\n");
-}
+#include "metrics.h"
 
 #ifdef FLASH_TOKEN
 /* /flash/<token>/<first page>/<page count>: raw records from the read-only driver */
@@ -450,27 +410,13 @@ static const char *type_of(const char *path)
 	return "application/octet-stream";
 }
 
-static void serve(int fd)
+/* Answer one complete request */
+static void answer(int fd, char *req)
 {
-	static char req[2048], chunk[4096], path[256];
-	struct timeval timeout = { 3, 0 };
-	int n = 0, r, i, head, file;
-	char *url;
+	static char chunk[4096], path[256];
+	int r, i, head, file;
+	char *url, *query = 0;
 
-	my_syscall5(__NR_setsockopt, fd, 0xffff, 0x1006, &timeout, sizeof(timeout));
-	my_syscall5(__NR_setsockopt, fd, 0xffff, 0x1005, &timeout, sizeof(timeout));
-
-	for (;;) {
-		r = my_syscall4(__NR_recv, fd, req + n, sizeof(req) - 1 - n, 0);
-		if (r <= 0)
-			return;
-		n += r;
-		req[n] = 0;
-		if (strstr(req, "\r\n\r\n"))
-			break;
-		if (n == sizeof(req) - 1)
-			break;          /* long headers: the first line is enough */
-	}
 	requests++;
 
 	head = !strncmp(req, "HEAD ", 5);
@@ -480,12 +426,21 @@ static void serve(int fd)
 		return;
 	}
 	url = req + (head ? 5 : 4);
-	for (i = 0; url[i] && url[i] != ' ' && url[i] != '?' && url[i] != '\r'; i++)
-		;
+	for (i = 0; url[i] && url[i] != ' ' && url[i] != '\r'; i++)
+		if (url[i] == '?' && !query) {
+			url[i] = 0;
+			query = url + i + 1;
+		}
 	url[i] = 0;
 
-	if (!strcmp(url, "/api/status")) {
-		status(fd);
+	if (!strcmp(url, "/api/status") || !strcmp(url, "/api/history")) {
+		header(fd, "200 OK", "application/json");
+		if (head)
+			return;
+		if (url[5] == 's')
+			send_status(fd);
+		else
+			send_history(fd, query && !strncmp(query, "since=", 6) ? atoi(query + 6) : 0);
 		return;
 	}
 #ifdef FLASH_TOKEN
@@ -502,6 +457,10 @@ static void serve(int fd)
 		if (path[strlen(path) - 1] == '/')
 			strcpy(path + strlen(path), "index.html");
 		file = open(path, O_RDONLY);
+		if (file < 0 && !strchr(url, '.')) {    /* /dashboard is dashboard.html */
+			strcpy(path + strlen(path), ".html");
+			file = open(path, O_RDONLY);
+		}
 	}
 	r = file < 0 ? -1 : read(file, chunk, sizeof(chunk));
 	if (r < 0) {
@@ -516,11 +475,61 @@ static void serve(int fd)
 		close(file);
 }
 
+/*
+ * Requests may arrive slowly or not at all (browsers open spare connections), so several
+ * are collected side by side. Only a complete request is answered.
+ */
+#define CONNS   8
+#define TIMEOUT 5000            /* ms for the request to arrive */
+
+static struct conn { int fd, n; long long expires; char req[2048]; } conns[CONNS];
+
+static void conn_close(struct conn *c)
+{
+	my_syscall2(__NR_shutdown, c->fd, 1);
+	close(c->fd);
+	c->fd = -1;
+}
+
+static void conn_open(int fd)
+{
+	struct timeval timeout = { 3, 0 };
+	struct conn *c = &conns[0];
+	int i;
+
+	for (i = 0; i < CONNS && c->fd >= 0; i++)       /* a free place, or else the oldest */
+		if (conns[i].fd < 0 || conns[i].expires < c->expires)
+			c = &conns[i];
+	if (c->fd >= 0)
+		conn_close(c);
+	my_syscall5(__NR_setsockopt, fd, 0xffff, 0x1005, &timeout, sizeof(timeout));   /* sending */
+	c->fd = fd;
+	c->n = 0;
+	c->expires = now_ms() + TIMEOUT;
+}
+
+static void conn_read(struct conn *c)
+{
+	int r = my_syscall4(__NR_recv, c->fd, c->req + c->n, sizeof(c->req) - 1 - c->n, 0x40);
+
+	if (r == -EAGAIN || r == -EINTR)
+		return;
+	if (r > 0) {
+		c->n += r;
+		c->req[c->n] = 0;
+		/* with very long headers, the first line is enough */
+		if (!strstr(c->req, "\r\n\r\n") && c->n < (int)sizeof(c->req) - 1)
+			return;
+		answer(c->fd, c->req);
+	}
+	conn_close(c);
+}
+
 static int web_server(int on_box, int port)
 {
 	struct sin addr;
-	struct pollfd fds[2];
-	int one = 1, ls;
+	struct pollfd fds[2 + CONNS];
+	int one = 1, ls, i;
 
 	printf("\n*** HMB2260 web server ***\n");
 	ls = my_syscall3(__NR_socket, AF_INET_, SOCK_STREAM_, 0);
@@ -536,26 +545,40 @@ static int web_server(int on_box, int port)
 	else
 		printf("Listening on port %d\n", port);
 
+	for (i = 0; i < CONNS; i++)
+		conns[i].fd = -1;
 	fds[0].fd = ls;
 	fds[1].fd = dhcp.fd;
-	fds[0].events = fds[1].events = POLLIN;
 	for (;;) {
-		int wait = dhcp_timer();
+		int wait = dhcp_timer(), sample = metrics_timer();
+		long long now = now_ms();
 
-		fds[0].revents = fds[1].revents = 0;
+		if (wait < 0 || sample < wait)
+			wait = sample;
+		for (i = 0; i < CONNS; i++) {
+			if (conns[i].fd >= 0 && now >= conns[i].expires)
+				conn_close(&conns[i]);
+			if (conns[i].fd >= 0 && conns[i].expires - now < wait)
+				wait = (int)(conns[i].expires - now);
+			fds[2 + i].fd = conns[i].fd;
+		}
+		for (i = 0; i < 2 + CONNS; i++) {
+			fds[i].events = POLLIN;
+			fds[i].revents = 0;
+		}
 		/* not poll(): nolibc maps it to ppoll, which this small kernel lacks */
-		if (my_syscall3(__NR_poll, fds, 2, wait) <= 0)
+		if (my_syscall3(__NR_poll, fds, 2 + CONNS, wait) <= 0)
 			continue;
 		if (fds[1].revents)
 			dhcp_receive();
+		for (i = 0; i < CONNS; i++)
+			if (fds[2 + i].revents && conns[i].fd >= 0)
+				conn_read(&conns[i]);
 		if (fds[0].revents) {
 			int fd = my_syscall3(__NR_accept, ls, 0, 0);
 
-			if (fd >= 0) {
-				serve(fd);
-				my_syscall2(__NR_shutdown, fd, 1);
-				close(fd);
-			}
+			if (fd >= 0)
+				conn_open(fd);
 		}
 	}
 	return 0;
@@ -637,10 +660,16 @@ static int start_shell(char **env)
 
 static int run_init(char **env)
 {
-	int web, shell, pid;
+	int web, shell, pid, fd;
 
 	mount("proc", "/proc", "proc", 0, 0);
 	mount("sysfs", "/sys", "sysfs", 0, 0);
+	/* Linux may keep many MB of freed memory for quick reuse, which looks like memory in use */
+	fd = open("/proc/sys/vm/percpu_pagelist_high_fraction", O_WRONLY);
+	if (fd >= 0) {
+		write(fd, "500\n", 4);
+		close(fd);
+	}
 	on_terminate(on_reboot);                        /* "reboot" sends SIGTERM */
 
 	web = start_web();

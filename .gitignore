@@ -9,3 +9,6 @@ linux/out-backup/
 
 *.log
 box-log.txt
+
+# Earlier ESP32 builds, for going back
+backups/

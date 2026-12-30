@@ -87,24 +87,30 @@ class BoxStart {
     for (uint32_t t = p.now(); p.now() - t < ms;) p.rest();
   }
 
-  bool waitFor(const char *what, uint32_t ms) {
-    size_t n = strlen(what), have = 0;
-    char last[32] = {0};
+  static bool endsWith(const char *text, size_t have, const char *what) {
+    size_t n = what ? strlen(what) : 0;
+    return n && have >= n && !memcmp(text + have - n, what, n);
+  }
+
+  // Wait for a text from the box, or for another one that means the same
+  bool waitFor(const char *what, uint32_t ms, const char *orElse = nullptr) {
+    size_t have = 0;
+    char last[32];
     for (uint32_t t = p.now(); p.now() - t < ms;) {
       int c = p.read();
       if (c < 0) {
         p.rest();
         continue;
       }
-      if (have == n) memmove(last, last + 1, --have);
+      if (have == sizeof last) memmove(last, last + 1, --have);
       last[have++] = (char)c;
-      if (have == n && !memcmp(last, what, n)) return true;
+      if (endsWith(last, have, what) || endsWith(last, have, orElse)) return true;
     }
     return false;
   }
 
-  static uint32_t crc32(const uint8_t *d, size_t n) {
-    uint32_t c = ~0u;
+  static uint32_t crc32(const uint8_t *d, size_t n, uint32_t before = 0) {
+    uint32_t c = ~before;
     while (n--) {
       c ^= *d++;
       for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1;
@@ -176,7 +182,9 @@ class BoxStart {
     uint32_t len = size - seq * CHUNK;
     char out[220];
     if (len > CHUNK) len = CHUNK;
-    int n = snprintf(out, sizeof out, "L%04lX%08lX", (unsigned long)seq, (unsigned long)crc32(d, len));
+    // The checksum covers the number too, or a damaged number could misplace the data
+    snprintf(out, sizeof out, "L%04lX", (unsigned long)seq);
+    int n = 5 + snprintf(out + 5, sizeof out - 5, "%08lX", (unsigned long)crc32(d, len, crc32((const uint8_t *)out + 1, 4)));
     for (uint32_t i = 0; i < len; i += 3) {
       uint32_t left = len - i;
       uint32_t v = d[i] << 16 | (left > 1 ? d[i + 1] << 8 : 0) | (left > 2 ? d[i + 2] : 0);
@@ -232,7 +240,7 @@ class BoxStart {
       for (uint32_t t = p.now(); p.now() - t < 400;) {
         if (reply(&v) == 'K') {
           p.setBaud(baudOf(SAFE));
-          return waitFor("Image received", 3000);
+          return waitFor("Image received", 6000, "[    ");  // or a kernel message, if that got damaged
         }
         p.rest();
       }

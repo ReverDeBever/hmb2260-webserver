@@ -69,6 +69,7 @@ for i in $(seq 8); do grep -q 'Lease renewed' $T/vm.log && break; sleep 1; done
 check "address renewed in time" "$(grep -q 'Lease renewed' $T/vm.log && ! grep -q 'no longer' $T/vm.log && echo yes)" yes
 check "still reachable after renewal" "$(code $U/)" 200
 source "$HERE/test-commandline.sh"
+source "$HERE/test-dashboard.sh"
 timeout 3 bash -c "echo reboot > $T/in"; sleep 2.5
 check "console command: reboot" "$(grep -c "reboot: Restarting system" $T/vm.log)" 1
 wait $LT; cat $T/loader.log

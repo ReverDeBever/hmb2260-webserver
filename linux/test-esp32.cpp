@@ -123,6 +123,25 @@ static void test(const char *name, bool expect, void (*setup)(Sim &)) {
   printf("%s: %s (%.0f s)%s%s\n", pass ? "PASS" : "FAIL", name, s.t / 1000, pass ? "" : " log: ", pass ? "" : s.logText.c_str());
 }
 
+// One character in 1000 is damaged. Some of these starts may run out of attempts, but
+// data must never end up in the wrong place: the loader could not recover from that.
+static void manyBadLines() {
+  int started = 0, misplaced = 0;
+  for (int seed = 1; seed <= 60; seed++) {
+    Sim s;
+    srand(seed);
+    s.errorsPer100k = 100;
+    BoxStart b(s, LOADER_SREC, (const uint8_t *)IMAGE, IMAGE_SIZE, IMAGE_CRC);
+    bool ok = b.run();
+    for (int i = 0; i < 4 && !ok; i++) { s.advance(3000); ok = b.run(); }
+    started += ok && s.state == Sim::DONE;
+    misplaced += s.l.rx.len > IMAGE_SIZE || memcmp(s.l.rx.buf, IMAGE, s.l.rx.len);
+  }
+  bool pass = started >= 54 && !misplaced;
+  bad += !pass;
+  printf("%s: 60 very bad lines (%d started, %d with misplaced data)\n", pass ? "PASS" : "FAIL", started, misplaced);
+}
+
 int main() {
   test("clean line, full speed", true, [](Sim &) {});
   test("some errors on the line", true, [](Sim &s) { s.errorsPer100k = 20; });
@@ -131,6 +150,7 @@ int main() {
   test("answer to speed change lost", true, [](Sim &s) { s.loseSpeedReply = true; });
   test("final confirmation lost", true, [](Sim &s) { s.loseK = true; });
   test("many errors on the line", true, [](Sim &s) { s.errorsPer100k = 100; });
+  manyBadLines();
   test("cable out for 5 s halfway", true, [](Sim &s) { s.unplugAt = 15000; s.plugAt = 20000; });
   test("cable out for 30 s halfway", true, [](Sim &s) { s.unplugAt = 15000; s.plugAt = 45000; });
   test("box not connected: gives up", false, [](Sim &s) { s.unplug = true; });
