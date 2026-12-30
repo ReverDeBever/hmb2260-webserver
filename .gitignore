@@ -1,0 +1,11 @@
+# Copy of a box's flash: holds that box's identity data. Never publish this.
+flash-backup/
+*.bin
+
+# Made by linux/02-build.sh
+HMB2260_AutoStart/payload.h
+linux/out/
+linux/out-backup/
+
+*.log
+box-log.txt

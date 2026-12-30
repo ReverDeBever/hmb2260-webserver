@@ -1,0 +1,54 @@
+// SPDX-License-Identifier: GPL-2.0
+// Arcadyan HMB2260 (BCM7241B0): only the serial console and Ethernet are enabled.
+// Flash, eMMC, SATA and USB are deliberately left out.
+/dts-v1/;
+
+#include "bcm7429.dtsi"
+
+/ {
+	compatible = "arcadyan,hmb2260", "brcm,bcm7241";
+	model = "Arcadyan HMB2260";
+
+	aliases {
+		ethernet0 = &enet0;
+	};
+
+	cpus {
+		/delete-node/ cpu@1;
+	};
+
+	/* The box has 1 GB; the first 256 MB is plenty and needs no highmem. */
+	memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x10000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* Harmless target for display DMA left running by CFE */
+		rdc_nop: rdc@93f0000 {
+			reg = <0x093f0000 0x00010000>;
+			no-map;
+		};
+	};
+
+	chosen {
+		stdout-path = "serial0:115200n8";
+		bootargs = "console=ttyS0,115200 earlycon panic=20";
+	};
+};
+
+&uart0 {
+	/* earlycon needs the clock here to compute the baud rate */
+	clock-frequency = <81000000>;
+	status = "okay";
+};
+
+&enet0 {
+	/* Fixed, locally administered address so the router keeps the same IP */
+	mac-address = [02 22 60 72 41 01];
+	status = "okay";
+};

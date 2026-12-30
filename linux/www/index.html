@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HMB2260</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 12vh auto; padding: 0 1.25rem; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .5rem; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1.5rem; margin-top: 2rem; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<h1>Hello from a TV box</h1>
+<p>This page is served by an Arcadyan HMB2260 running Linux from memory.</p>
+<dl>
+  <dt>Uptime</dt><dd id="uptime">–</dd>
+  <dt>Free memory</dt><dd id="memory">–</dd>
+  <dt>Requests served</dt><dd id="requests">–</dd>
+</dl>
+<script>
+  const show = (id, text) => document.getElementById(id).textContent = text;
+  async function refresh() {
+    try {
+      const s = await (await fetch('/api/status')).json();
+      const m = Math.floor(s.uptime / 60);
+      show('uptime', m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min ${s.uptime % 60} s`);
+      show('memory', `${Math.round(s.memFreeKb / 1024)} of ${Math.round(s.memTotalKb / 1024)} MB`);
+      show('requests', s.requests);
+    } catch { show('uptime', 'box not responding'); }
+  }
+  refresh();
+  setInterval(refresh, 5000);
+</script>
+</body>
+</html>

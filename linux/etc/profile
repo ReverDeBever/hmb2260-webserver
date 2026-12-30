@@ -1,0 +1,27 @@
+# Settings for the command line on the serial console
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin HOME=/root TERM=dumb
+export TZ=CET-1CEST,M3.5.0,M10.5.0/3
+export PS1='hmb2260:$PWD# '
+alias ll='ls -l'
+cd /root
+trap : INT
+
+if [ ! -e /run/welcome ]; then
+	: > /run/welcome
+	# Let the network messages pass first, so the prompt comes last
+	i=0
+	until website > /dev/null || [ $i -ge 8 ]; do
+		sleep 1
+		i=$((i + 1))
+	done
+	cat <<-EOF
+
+	Command line ready. Type "help" for built-in commands, "busybox" for all tools.
+	  website           show the address of the website
+	  fixed-ip a.b.c.d  use a fixed address
+	  reboot            restart the box
+	The website's files are in /www. Changes are lost when the box restarts.
+
+	EOF
+fi
+trap - INT

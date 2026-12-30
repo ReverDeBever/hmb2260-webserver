@@ -1,0 +1,77 @@
+K
+Image received, unpacking
+Starting Linux
+1234
+[    0.000000] Linux version 6.12.123-hmb2260 (builder@hmb2260) (mipsel-linux-gnu-gcc (Ubuntu 12.4.0-2ubuntu1~24.04) 12.4.0, GNU ld (GNU Binutils for Ubuntu) 2.42) #8 Wed Dec 30 20:05:06 CET 2026
+[    0.000000] CPU0 revision is: 00025a11 (Broadcom BMIPS5000)
+[    0.000000] FPU revision is: 00130001
+[    0.000000] MIPS: machine is Arcadyan HMB2260
+[    0.000000] earlycon: ns16550a0 at MMIO32 0x10406700 (options '115200n8')
+[    0.000000] printk: legacy bootconsole [ns16550a0] enabled
+[    0.000000] Initrd not found or empty - disabling initrd
+[    0.000000] OF: reserved mem: 0x093f0000..0x093fffff (64 KiB) nomap non-reusable rdc@93f0000
+[    0.000000] Primary instruction cache 32kB, VIPT, 4-way, linesize 64 bytes.
+[    0.000000] Primary data cache 32kB, 4-way, VIPT, no aliases, linesize 32 bytes
+[    0.000000] MIPS secondary cache 256kB, 8-way, linesize 128 bytes.
+[    0.000000] Zone ranges:
+[    0.000000]   Normal   [mem 0x0000000000000000-0x000000000fffffff]
+[    0.000000] Movable zone start for each node
+[    0.000000] Early memory node ranges
+[    0.000000]   node   0: [mem 0x0000000000000000-0x00000000093effff]
+[    0.000000]   node   0: [mem 0x00000000093f0000-0x00000000093fffff]
+[    0.000000]   node   0: [mem 0x0000000009400000-0x000000000fffffff]
+[    0.000000] Initmem setup node 0 [mem 0x0000000000000000-0x000000000fffffff]
+[    0.000000] Kernel command line: console=ttyS0,115200 earlycon panic=20
+[    0.000000] Dentry cache hash table entries: 32768 (order: 5, 131072 bytes, linear)
+[    0.000000] Inode-cache hash table entries: 16384 (order: 4, 65536 bytes, linear)
+[    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 65536
+[    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+[    0.000000] SLUB: HWalign=128, Order=0-3, MinObjects=0, CPUs=1, Nodes=1
+[    0.000000] NR_IRQS: 256
+[    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 7645041785100000 ns
+[    0.000000] clocksource: MIPS: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 11716539137 ns
+[    0.000000] sched_clock: 32 bits at 163MHz, resolution 6ns, wraps every 13164650492ns
+[    0.008570] Calibrating delay loop... 866.30 BogoMIPS (lpj=1732608)
+[    0.039343] pid_max: default: 32768 minimum: 301
+[    0.044474] Mount-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    0.052427] Mountpoint-cache hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    0.061680] Memory: 254188K/262144K available (2707K kernel code, 542K rwdata, 556K rodata, 924K init, 185K bss, 7316K reserved, 0K cma-reserved)
+[    0.077479] futex hash table entries: 256 (order: 0, 3072 bytes, linear)
+[    0.085366] NET: Registered PF_NETLINK/PF_ROUTE protocol family
+[    0.094936] clocksource: Switched to clocksource MIPS
+[    0.100925] NET: Registered PF_INET protocol family
+[    0.106413] IP idents hash table entries: 4096 (order: 3, 32768 bytes, linear)
+[    0.114914] tcp_listen_portaddr_hash hash table entries: 1024 (order: 0, 4096 bytes, linear)
+[    0.124135] TCP established hash table entries: 2048 (order: 1, 8192 bytes, linear)
+[    0.132484] TCP bind hash table entries: 2048 (order: 2, 16384 bytes, linear)
+[    0.140273] TCP: Hash tables configured (established 2048 bind 2048)
+[    0.147252] UDP hash table entries: 256 (order: 0, 4096 bytes, linear)
+[    0.154384] UDP-Lite hash table entries: 256 (order: 0, 4096 bytes, linear)
+[    0.167512] workingset: timestamp_bits=30 max_order=16 bucket_order=0
+[    0.181087] irq_bcm7038_l1: registered BCM7038 L1 intc (/rdb/interrupt-controller@411400, IRQs: 96)
+[    0.191163] irq_brcmstb_l2: registered L2 intc (/rdb/interrupt-controller@403000, parent irq: 38)
+[    0.201195] Serial: 8250/16550 driver, 4 ports, IRQ sharing disabled
+[    0.208920] printk: legacy console [ttyS0] disabled
+[    0.214472] 10406700.serial: ttyS0 at MMIO 0x10406700 (irq = 51, base_baud = 5062500) is a 16550A
+[    0.224174] printk: legacy console [ttyS0] enabled
+[    0.224174] printk: legacy console [ttyS0] enabled
+[    0.234195] printk: legacy bootconsole [ns16550a0] disabled
+[    0.234195] printk: legacy bootconsole [ns16550a0] disabled
+[    0.247266] bcmgenet 10700000.ethernet: GENET 3.1 EPHY: 0x00b0
+[    0.347005] unimac-mdio unimac-mdio.-19: Broadcom UniMAC MDIO bus
+[    0.357205] clk: Disabling unused clocks
+[    0.362287] Freeing unused kernel image (initmem) memory: 924K
+[    0.368199] This architecture does not have kernel memory protection.
+[    0.374668] Run /init as init process
+
+*** HMB2260 web server ***
+
+
+BusyBox v1.36.1 (2026-12-30 19:53:49 CET) built-in shell (ash)
+Enter 'help' for a list of built-in commands.
+
+[    0.443188] bcmgenet 10700000.ethernet: configuring instance for internal PHY
+[    0.451306] bcmgenet 10700000.ethernet eth0: Link is Down
+Waiting for an address from the router
+[    2.175914] bcmgenet 10700000.ethernet eth0: Link is Up - 100Mbps/Full - flow control off
+Website: http://192.168.178.127/
