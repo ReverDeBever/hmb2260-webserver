@@ -7,6 +7,8 @@ The box stops at its boot prompt (`CFE>`) after power-up. The ESP32 sees that, s
 the serial port (about 30 seconds) and starts it. Linux runs entirely from memory:
 **nothing is written to the box's flash**.
 
+![The dashboard: CPU, memory and network at a glance, with graphs](docs/dashboard.png)
+
 ## What it does
 
 - Starts by itself after every power-up, without a PC
@@ -74,6 +76,13 @@ There is no password or encryption. Keep it on your home network.
 The dashboard asks for new values every two seconds. The box itself measures all the time and
 remembers the last 30 minutes, so the graphs are filled as soon as you open the page.
 
+![Details: memory, storage, network interfaces and system](docs/dashboard-details.png)
+
+<p>
+  <img src="docs/dashboard-light.png" width="68%" alt="The same dashboard in the light theme">
+  <img src="docs/dashboard-phone.png" width="21%" alt="The dashboard on a phone">
+</p>
+
 `GET /api/status` returns the current values. What the box cannot tell is `null`.
 
 | Field | Meaning |
@@ -113,6 +122,7 @@ Limits of this box:
 | `linux/loader.c` | small program that receives Linux on the box |
 | `linux/upload-linux.ps1` | sends Linux from a PC instead, through either ESP32 program |
 | `linux/flash_ro.c`, `linux/backup-flash.py` | read-only flash backup (see below) |
+| `docs/` | screenshots |
 | `linux/port/` | kernel patches from the bcm7429-linux port |
 
 ## Backing up the flash
