@@ -7,6 +7,7 @@ SRC=$HMB/linux-6.12.123
 B=$HMB/build
 OUT="$HERE/out"
 [ "${1:-}" = backup ] && B=$HMB/build-backup && OUT="$HERE/out-backup"
+[ "${1:-}" = hdmi ] && B=$HMB/build-hdmi && OUT="$HERE/out-hdmi"
 T=$(mktemp -d)
 trap 'kill $VM $HOLD 2>/dev/null; rm -rf $T' EXIT
 command -v qemu-system-mipsel > /dev/null ||
@@ -22,6 +23,7 @@ mkdir -p $B/malta
     grep -vE 'BMIPS|BCM|DT_|CMDLINE|BRCMSTB|BROADCOM|MFD_SYSCON|LOCALVERSION' $B/all.config
     printf 'CONFIG_%s=y\n' MIPS_MALTA CPU_MIPS32_R1 PCI PCI_QUIRKS NET_VENDOR_AMD PCNET32
     [ "${1:-}" = backup ] && printf 'CONFIG_HMB_FLASH_RO_MOCK=y\n'
+    [ "${1:-}" = hdmi ] && printf 'CONFIG_HMB_HDMI_MOCK=y\n'
 } > $B/malta.config
 make -s -C $SRC O=$B/malta ARCH=mips CROSS_COMPILE=mipsel-linux-gnu- KCONFIG_ALLCONFIG=$B/malta.config allnoconfig &&
     make -s -C $SRC O=$B/malta ARCH=mips CROSS_COMPILE=mipsel-linux-gnu- -j"$(nproc)" vmlinux || exit 1
@@ -70,6 +72,7 @@ check "address renewed in time" "$(grep -q 'Lease renewed' $T/vm.log && ! grep -
 check "still reachable after renewal" "$(code $U/)" 200
 source "$HERE/test-commandline.sh"
 source "$HERE/test-dashboard.sh"
+[ "${1:-}" = hdmi ] && source "$HERE/hdmi/test-hdmi.sh"
 timeout 3 bash -c "echo reboot > $T/in"; sleep 2.5
 check "console command: reboot" "$(grep -c "reboot: Restarting system" $T/vm.log)" 1
 wait $LT; cat $T/loader.log

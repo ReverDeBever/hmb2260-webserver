@@ -6,6 +6,7 @@ flash-backup/
 HMB2260_AutoStart/payload.h
 linux/out/
 linux/out-backup/
+linux/out-hdmi/
 
 *.log
 box-log.txt

@@ -1,0 +1,23 @@
+
+/* Added to hmb2260.dts by "02-build.sh hdmi" */
+/ {
+	reserved-memory {
+		/* Replaced by the end of the picture memory, which is at the same address */
+		/delete-node/ rdc@93f0000;
+
+		hdmi_mem: framebuffer@8400000 {
+			reg = <0x08400000 0x01000000>;
+			no-map;
+		};
+	};
+
+	/* A kernel error restarts the box, so an experiment cannot leave it hanging */
+	chosen {
+		bootargs = "console=ttyS0,115200 earlycon panic=5 oops=panic";
+	};
+
+	hdmi {
+		compatible = "arcadyan,hmb2260-hdmi";
+		memory-region = <&hdmi_mem>;
+	};
+};

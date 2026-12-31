@@ -122,8 +122,15 @@ Limits of this box:
 | `linux/loader.c` | small program that receives Linux on the box |
 | `linux/upload-linux.ps1` | sends Linux from a PC instead, through either ESP32 program |
 | `linux/flash_ro.c`, `linux/backup-flash.py` | read-only flash backup (see below) |
+| `linux/hdmi/` | HDMI test driver and test pictures (see below) |
 | `docs/` | screenshots |
 | `linux/port/` | kernel patches from the bcm7429-linux port |
+
+## HDMI test
+
+`bash linux/02-build.sh hdmi` builds a separate version that can show test pictures over HDMI, at
+720p or 1080p. It works on the real box and needs no firmware. The normal version does not contain it.
+[How to run it, how it works and what was tested](linux/hdmi/README.md).
 
 ## Backing up the flash
 
@@ -139,7 +146,7 @@ This project is licensed under the [GNU General Public License, version 2](LICEN
 It builds on:
 
 - [bcm7429-linux](https://github.com/lehuymanhtan/bcm7429-linux) (GPL-2.0): the files in
-  `linux/port/`, and the basis of `linux/add-quirk.py` and `linux/hmb2260.dts`
+  `linux/port/`, and the basis of `linux/add-quirk.py`, `linux/hmb2260.dts` and the HDMI driver
 - [Linux](https://kernel.org) and [BusyBox](https://busybox.net) (GPL-2.0), and
   [musl](https://musl.libc.org) (MIT), downloaded during the build
 

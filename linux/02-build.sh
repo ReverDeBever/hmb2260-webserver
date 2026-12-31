@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build the web server, the kernel around it, the RAM loader and the upload files.
 # Results go to linux/out. Run after changing anything in linux/www to rebuild the site.
+# "02-build.sh backup" and "02-build.sh hdmi" build separate versions, in out-backup and out-hdmi.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 HMB="${HMB:-/root/hmb}"
@@ -15,6 +16,7 @@ OUT="$HERE/out"
 DEFS=()
 EXTRA=
 NODES=
+FILES=
 if [ "${1:-}" = backup ]; then
     # Separate variant with the read-only flash driver and a one-time code for downloading
     B=$HMB/build-backup
@@ -24,13 +26,21 @@ if [ "${1:-}" = backup ]; then
     DEFS=("-DFLASH_TOKEN=\"$(cat "$OUT/token.txt")\"")
     EXTRA=CONFIG_HMB_FLASH_RO=y
     NODES="nod /dev/flash 0400 0 0 c 10 250"
+elif [ "${1:-}" = hdmi ]; then
+    # Separate variant with the HDMI test driver and hdmi-test; the ESP32 version stays as it is
+    B=$HMB/build-hdmi
+    OUT="$HERE/out-hdmi"
+    EXTRA=$(cat "$HERE/hdmi/kernel.config")
+    python3 "$HERE/hdmi/add-hdmi.py" $SRC
 fi
 mkdir -p $B "$OUT"
 cmp -s "$HERE/flash_ro.c" $SRC/drivers/misc/flash_ro.c || cp "$HERE/flash_ro.c" $SRC/drivers/misc/flash_ro.c
 
 # Our board description replaces the port's; the start-up routine is added once.
-cmp -s "$HERE/hmb2260.dts" $SRC/arch/mips/boot/dts/brcm/bcm7429-stb.dts ||
-    cp "$HERE/hmb2260.dts" $SRC/arch/mips/boot/dts/brcm/bcm7429-stb.dts
+DTS=("$HERE/hmb2260.dts")
+[ "${1:-}" = hdmi ] && DTS+=("$HERE/hdmi/hdmi.dtsi")
+cat "${DTS[@]}" | cmp -s - $SRC/arch/mips/boot/dts/brcm/bcm7429-stb.dts ||
+    cat "${DTS[@]}" > $SRC/arch/mips/boot/dts/brcm/bcm7429-stb.dts
 python3 "$HERE/add-quirk.py" $SRC/arch/mips/bmips/setup.c
 
 # Web server
@@ -39,6 +49,13 @@ $CC -EL -mabi=32 -march=mips32 -Os -Wall -static -nostdlib -nostdinc -fno-stack-
     -fno-asynchronous-unwind-tables -isystem $B/hdr/include \
     -include $SRC/tools/include/nolibc/nolibc.h "${DEFS[@]}" -o $B/init "$HERE/init.c"
 ${CROSS_COMPILE}strip $B/init
+if [ "${1:-}" = hdmi ]; then
+    $HMB/cli/musl/bin/musl-gcc -EL -mabi=32 -march=mips32 -mfp32 -static -no-pie -fno-pic -Os -Wall -Wextra \
+        -U_FORTIFY_SOURCE -fno-stack-protector -idirafter $B/hdr/include -o $B/hdmi-test "$HERE/hdmi/hdmi-test.c"
+    ${CROSS_COMPILE}strip $B/hdmi-test
+    NODES="nod /dev/fb0 0600 0 0 c 29 0"
+    FILES="file /bin/hdmi-test $B/hdmi-test 0755 0 0"
+fi
 rm -rf $B/www && cp -r "$HERE/www" $B/www && cp "$HERE/etc/profile" $B/profile
 {
     echo "dir /dev 0755 0 0"; echo "nod /dev/console 0600 0 0 c 5 1"; echo "$NODES"
@@ -49,7 +66,7 @@ rm -rf $B/www && cp -r "$HERE/www" $B/www && cp "$HERE/etc/profile" $B/profile
     echo "dir /tmp 1777 0 0"
     echo "file /init $B/init 0755 0 0"; echo "file /bin/busybox $BB/busybox 0755 0 0"
     echo "slink /bin/website /init 0755 0 0"; echo "slink /bin/fixed-ip /init 0755 0 0"
-    echo "file /etc/profile $B/profile 0644 0 0"
+    echo "file /etc/profile $B/profile 0644 0 0"; echo "$FILES"
     sed 's#.*#slink & /bin/busybox 0755 0 0#' $BB/busybox.links
     (cd $B/www && find . -type d -printf 'dir /www/%P 0755 0 0\n' | sed 's#/www/ #/www #' &&
      find . -type f -printf "file /www/%P $B/www/%P 0644 0 0\n")
