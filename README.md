@@ -122,15 +122,17 @@ Limits of this box:
 | `linux/loader.c` | small program that receives Linux on the box |
 | `linux/upload-linux.ps1` | sends Linux from a PC instead, through either ESP32 program |
 | `linux/flash_ro.c`, `linux/backup-flash.py` | read-only flash backup (see below) |
-| `linux/hdmi/` | HDMI test driver and test pictures (see below) |
+| `linux/hdmi/` | HDMI driver, terminal on the TV and test pictures (see below) |
 | `docs/` | screenshots |
 | `linux/port/` | kernel patches from the bcm7429-linux port |
 
-## HDMI test
+## HDMI: the command line on a TV
 
-`bash linux/02-build.sh hdmi` builds a separate version that can show test pictures over HDMI, at
-720p or 1080p. It works on the real box and needs no firmware. The normal version does not contain it.
-[How to run it, how it works and what was tested](linux/hdmi/README.md).
+`bash linux/02-build.sh hdmi` builds a separate version that also shows the command line on a TV, at
+720p or 1080p. You type over the serial cable. It works on the real box and needs no firmware.
+[How to use it, how it works and what was tested](linux/hdmi/README.md).
+
+![The command line on the TV](docs/hdmi-terminal.png)
 
 ## Backing up the flash
 

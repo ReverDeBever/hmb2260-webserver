@@ -26,6 +26,10 @@ struct ifreq_ { char name[16]; struct sin addr; };
 
 #define FIXED "/run/fixed-ip"     /* exists: the address was set by hand */
 
+#ifndef SHELL
+#define SHELL "/bin/sh"           /* the HDMI version puts hdmi-term in between */
+#endif
+
 static const char *www = "/www";
 static unsigned int requests;
 
@@ -652,7 +656,7 @@ static int start_shell(char **env)
 		if (fd > 2)
 			close(fd);
 	}
-	execve("/bin/sh", args, env);
+	execve(SHELL, args, env);
 	printf("Could not start the command line\n");
 	exit(1);
 	return 0;

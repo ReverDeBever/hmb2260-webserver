@@ -14,7 +14,10 @@
  *  - every step is reported on the serial console
  *  - only the InfoFrame about the picture is sent, and its memory is cleared first: it
  *    holds random data after power-up, which the original sends out in 720p
- *  - no scaling, video plane, YUV or cached mapping
+ *  - no scaling, video plane or YUV
+ * Linux's text console (fbcon) can draw on it. For that the kernel uses cached memory, which is
+ * written back after every change, and scrolls by moving the start address. Programs that map
+ * /dev/fb0 get uncached memory, so they need not care.
  */
 #include <linux/delay.h>
 #include <linux/fb.h>
@@ -65,6 +68,8 @@ struct hdmi {
 	phys_addr_t fb_phys, rul_phys;
 	u32 fb_size;
 	int slot;
+	u32 __iomem *start_word;	/* where the active list holds the start address */
+	u32 offset;			/* of the first visible line, for scrolling */
 	struct mutex lock;
 	struct hmb_hdmi_status st;
 	u32 palette[16];
@@ -312,7 +317,8 @@ static void show_plane(struct hdmi *h, u32 w, u32 height)
 	emit(rul, &k, 0x1064103cU, 0x0000ff00);
 	emit(rul, &k, 0x10641040U, 0);
 	emit(rul, &k, 0x10641044U, w);
-	emit(rul, &k, 0x10641048U, h->fb_phys);
+	h->start_word = &rul[k + 2];
+	emit(rul, &k, 0x10641048U, h->fb_phys + h->offset);
 	emit(rul, &k, 0x1064104cU, 0);
 	emit(rul, &k, 0x10641050U, w * 4);
 	emit(rul, &k, 0x10641054U, 0);
@@ -405,13 +411,16 @@ static int blocks_answer(struct hdmi *h)
 	return ret;
 }
 
-static void fill_var(struct fb_info *info, bool full)
+static void fill_var(struct fb_var_screeninfo *var, bool full, u32 fb_size)
 {
-	struct fb_var_screeninfo *var = &info->var;
+	u32 yoffset = var->yoffset, activate = var->activate;
 
 	memset(var, 0, sizeof(*var));
 	var->xres = var->xres_virtual = full ? 1920 : 1280;
-	var->yres = var->yres_virtual = full ? 1080 : 720;
+	var->yres = full ? 1080 : 720;
+	var->yres_virtual = max(fb_size / (var->xres * 4), var->yres);
+	var->yoffset = yoffset + var->yres <= var->yres_virtual ? yoffset : 0;
+	var->activate = activate;
 	var->bits_per_pixel = 32;
 	var->red.offset = 16;
 	var->green.offset = 8;
@@ -423,20 +432,16 @@ static void fill_var(struct fb_info *info, bool full)
 	var->lower_margin = full ? 4 : 5;
 	var->hsync_len = full ? 44 : 40;
 	var->vsync_len = 5;
-	info->fix.line_length = var->xres * 4;
 }
 
-static int start(struct fb_info *info, u32 mode)
+/* Program the hardware for the mode in info->var */
+static int start(struct fb_info *info)
 {
 	struct hdmi *h = info->par;
-	bool full = mode == HMB_HDMI_1080P;
+	bool full = info->var.xres == 1920;
 	int i, ret;
 
-	if (mode > HMB_HDMI_1080P)
-		return -EINVAL;
-	if ((full ? 1920 * 1080 : 1280 * 720) * 4 > h->fb_size)
-		return -ENOMEM;
-	h->st.mode = mode;
+	h->st.mode = full ? HMB_HDMI_1080P : HMB_HDMI_720P;
 	h->st.running = 0;
 	unmapped = 0;
 	dev_info(h->dev, "starting %s\n", full ? "1080p" : "720p");
@@ -479,7 +484,7 @@ static int start(struct fb_info *info, u32 mode)
 
 	wr(RDC + 0x908, 0);
 	mdelay(10);
-	fill_var(info, full);
+	h->offset = info->var.yoffset * info->fix.line_length;
 	show_plane(h, info->var.xres, info->var.yres);
 	if (unmapped)
 		dev_err(h->dev, "%u accesses outside the allowed registers were dropped\n", unmapped);
@@ -513,7 +518,7 @@ static int hdmi_ioctl(struct fb_info *info, unsigned int cmd, unsigned long arg)
 		return -EINTR;
 	switch (cmd) {
 	case HMB_HDMI_START:
-		ret = start(info, arg);
+		ret = start(info);
 		break;
 	case HMB_HDMI_STOP:
 		stop(h);
@@ -543,11 +548,102 @@ static int hdmi_ioctl(struct fb_info *info, unsigned int cmd, unsigned long arg)
 	return ret;
 }
 
-/* The mode is chosen with HMB_HDMI_START, not with FBIOPUT_VSCREENINFO */
+/* Two modes: 1920x1080 for everything larger than 1280x720 */
 static int hdmi_check_var(struct fb_var_screeninfo *var, struct fb_info *info)
 {
-	*var = info->var;
+	struct hdmi *h = info->par;
+	bool full = var->xres > 1280 || var->yres > 720;
+
+	if ((full ? 1920 * 1080 : 1280 * 720) * 4 > h->fb_size)
+		return -ENOMEM;
+	fill_var(var, full, h->fb_size);
 	return 0;
+}
+
+/* Changes a running output at once; one that is off stays off until HMB_HDMI_START */
+static int hdmi_set_par(struct fb_info *info)
+{
+	struct hdmi *h = info->par;
+	int ret = 0;
+
+	mutex_lock(&h->lock);
+	info->fix.line_length = info->var.xres * 4;
+	if (h->st.running && (h->st.mode == HMB_HDMI_1080P) != (info->var.xres == 1920))
+		ret = start(info);
+	mutex_unlock(&h->lock);
+	return ret;
+}
+
+/* Scrolling: takes effect at the next vertical sync, when RDC replays the list */
+static int hdmi_pan(struct fb_var_screeninfo *var, struct fb_info *info)
+{
+	struct hdmi *h = info->par;
+
+	if (var->xoffset || var->yoffset + info->var.yres > info->var.yres_virtual)
+		return -EINVAL;
+	h->offset = var->yoffset * info->fix.line_length;
+	if (h->st.running) {
+		__raw_writel(h->fb_phys + h->offset, h->start_word);
+		wmb();
+	}
+	return 0;
+}
+
+/* The display reads memory, not the cache: write back what the kernel has just drawn */
+static void flush(struct fb_info *info, u32 x, u32 y, u32 w, u32 height)
+{
+	u32 pitch = info->fix.line_length;
+	unsigned long line = (unsigned long)info->screen_buffer + y * pitch;
+
+	if (!w || !height)
+		return;
+	if (w * 8 >= pitch) {
+		dma_cache_wback_inv(line, height * pitch);
+		return;
+	}
+	for (; height--; line += pitch)
+		dma_cache_wback_inv(line + x * 4, w * 4);
+}
+
+static void hdmi_fillrect(struct fb_info *info, const struct fb_fillrect *r)
+{
+	sys_fillrect(info, r);
+	flush(info, r->dx, r->dy, r->width, r->height);
+}
+
+static void hdmi_copyarea(struct fb_info *info, const struct fb_copyarea *a)
+{
+	sys_copyarea(info, a);
+	flush(info, a->dx, a->dy, a->width, a->height);
+}
+
+static void hdmi_imageblit(struct fb_info *info, const struct fb_image *i)
+{
+	sys_imageblit(info, i);
+	flush(info, i->dx, i->dy, i->width, i->height);
+}
+
+static ssize_t hdmi_write(struct fb_info *info, const char __user *buf, size_t len, loff_t *pos)
+{
+	unsigned long begin = *pos;
+	ssize_t ret = fb_sys_write(info, buf, len, pos);
+
+	if (ret > 0)
+		dma_cache_wback_inv((unsigned long)info->screen_buffer + begin, ret);
+	return ret;
+}
+
+static ssize_t hdmi_read(struct fb_info *info, char __user *buf, size_t len, loff_t *pos)
+{
+	/* Programs draw past the cache, so forget what it holds */
+	dma_cache_wback_inv((unsigned long)info->screen_buffer, info->screen_size);
+	return fb_sys_read(info, buf, len, pos);
+}
+
+static int hdmi_mmap(struct fb_info *info, struct vm_area_struct *vma)
+{
+	vma->vm_page_prot = pgprot_noncached(vma->vm_page_prot);
+	return vm_iomap_memory(vma, info->fix.smem_start, info->fix.smem_len);
 }
 
 static int hdmi_setcolreg(unsigned int n, unsigned int r, unsigned int g, unsigned int b,
@@ -561,9 +657,16 @@ static int hdmi_setcolreg(unsigned int n, unsigned int r, unsigned int g, unsign
 
 static const struct fb_ops hdmi_ops = {
 	.owner		= THIS_MODULE,
-	FB_DEFAULT_IOMEM_OPS,
+	.fb_read	= hdmi_read,
+	.fb_write	= hdmi_write,
+	.fb_fillrect	= hdmi_fillrect,
+	.fb_copyarea	= hdmi_copyarea,
+	.fb_imageblit	= hdmi_imageblit,
+	.fb_mmap	= hdmi_mmap,
 	.fb_ioctl	= hdmi_ioctl,
 	.fb_check_var	= hdmi_check_var,
+	.fb_set_par	= hdmi_set_par,
+	.fb_pan_display	= hdmi_pan,
 	.fb_setcolreg	= hdmi_setcolreg,
 };
 
@@ -583,8 +686,8 @@ static int get_memory(struct platform_device *pdev, struct hdmi *h, struct fb_in
 	/* Old cache contents must not land on the picture later */
 	dma_cache_wback_inv((unsigned long)CKSEG0ADDR(res.start), resource_size(&res));
 	h->rul = devm_ioremap(&pdev->dev, h->rul_phys, RUL_BYTES);
-	info->screen_base = devm_ioremap(&pdev->dev, h->fb_phys, h->fb_size);
-	if (!h->rul || !info->screen_base)
+	info->screen_buffer = (char *)CKSEG0ADDR(h->fb_phys);	/* below 512 MB: always mapped */
+	if (!h->rul)
 		return -ENOMEM;
 	for (i = 0; i < ARRAY_SIZE(windows); i++) {
 		windows[i].va = devm_ioremap(&pdev->dev, windows[i].start, windows[i].size);
@@ -599,11 +702,11 @@ static int get_memory(struct platform_device *pdev, struct hdmi *h, struct fb_in
 	int i;
 
 	h->fb_size = 4 << 20;
-	info->screen_base = (void __iomem *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(h->fb_size));
+	info->screen_buffer = (char *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(h->fb_size));
 	h->rul = (u32 __iomem *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, get_order(RUL_BYTES));
-	if (!h->rul || !info->screen_base)
+	if (!h->rul || !info->screen_buffer)
 		return -ENOMEM;
-	h->fb_phys = __pa(info->screen_base);
+	h->fb_phys = __pa(info->screen_buffer);
 	h->rul_phys = __pa(h->rul);
 	for (i = 0; i < ARRAY_SIZE(windows); i++) {
 		windows[i].va = (void __iomem *)kzalloc(windows[i].size, GFP_KERNEL);
@@ -632,7 +735,9 @@ static int hdmi_probe(struct platform_device *pdev)
 	if (rd_safe(CHIP_ID, &h->st.chip))
 		dev_warn(h->dev, "cannot read the chip id\n");
 
-	memset_io(info->screen_base, 0, h->fb_size);
+	memset(info->screen_buffer, 0, h->fb_size);
+	dma_cache_wback_inv((unsigned long)info->screen_buffer, h->fb_size);
+	info->flags = FBINFO_VIRTFB | FBINFO_HWACCEL_YPAN | FBINFO_READS_FAST;
 	info->screen_size = h->fb_size;
 	info->fbops = &hdmi_ops;
 	info->pseudo_palette = h->palette;
@@ -640,9 +745,11 @@ static int hdmi_probe(struct platform_device *pdev)
 	info->fix.type = FB_TYPE_PACKED_PIXELS;
 	info->fix.visual = FB_VISUAL_TRUECOLOR;
 	info->fix.accel = FB_ACCEL_NONE;
+	info->fix.ypanstep = 1;
 	info->fix.smem_start = h->fb_phys;
 	info->fix.smem_len = h->fb_size;
-	fill_var(info, false);
+	fill_var(&info->var, false, h->fb_size);
+	info->fix.line_length = info->var.xres * 4;
 	ret = register_framebuffer(info);
 	if (ret)
 		goto fail;

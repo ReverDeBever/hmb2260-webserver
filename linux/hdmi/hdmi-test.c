@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/fb.h>
+#include <linux/kd.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,22 @@ static int fail(const char *what)
 static int geometry(void)
 {
 	return ioctl(fd, FBIOGET_VSCREENINFO, &var) || ioctl(fd, FBIOGET_FSCREENINFO, &fix);
+}
+
+/* Text or picture: in KD_GRAPHICS the kernel's text console keeps off the screen */
+static void screen_for(int mode)
+{
+	int tty = open("/dev/tty1", O_RDWR | O_NOCTTY);
+
+	if (tty < 0 || ioctl(tty, KDSETMODE, mode))
+		fprintf(stderr, "hdmi-test: /dev/tty1: %s\n", strerror(errno));
+	if (tty >= 0)
+		close(tty);
+}
+
+static uint8_t *first_line(void)
+{
+	return mem + var.yoffset * fix.line_length;
 }
 
 /* ---- Test patterns ------------------------------------------------------- */
@@ -107,7 +124,7 @@ static int pattern(const char *name)
 	plain = PATTERNS[i].color;
 	sum = 0;
 	for (y = 0; y < (int)var.yres; y++) {
-		volatile uint32_t *line = (volatile uint32_t *)(mem + y * fix.line_length);
+		volatile uint32_t *line = (volatile uint32_t *)(first_line() + y * fix.line_length);
 
 		for (x = 0; x < (int)var.xres; x++) {
 			uint32_t c = PATTERNS[i].draw(x, y, var.xres, var.yres);
@@ -126,7 +143,7 @@ static int intact(void)
 	unsigned int x, y;
 
 	for (y = 0; y < var.yres; y++) {
-		volatile uint32_t *line = (volatile uint32_t *)(mem + y * fix.line_length);
+		volatile uint32_t *line = (volatile uint32_t *)(first_line() + y * fix.line_length);
 
 		for (x = 0; x < var.xres; x++)
 			s = s * 31 + line[x];
@@ -214,7 +231,7 @@ static double refresh(void)
 	int n = 0, was = 0, is, i;
 	uint32_t v;
 
-	while (n < 120 && (t = now()) < begin + 5) {
+	while (n < 120 && (t = now()) < (last ? begin + 5 : begin + 0.3)) {
 		if (peek(0x106a0928, &v))
 			return 0;
 		is = v >> 26 & 1;
@@ -256,6 +273,7 @@ static int info(void)
 	printf("pixel format    XRGB8888 (red bit %u, green %u, blue %u)\n",
 	       var.red.offset, var.green.offset, var.blue.offset);
 	printf("picture memory  %08lx, %u KB\n", fix.smem_start, fix.smem_len / 1024);
+	printf("shown from line %u of %u\n", var.yoffset, var.yres_virtual);
 	hz = refresh();
 	if (hz)
 		printf("refresh         %.2f Hz, measured at the transmitter\n", hz);
@@ -264,15 +282,44 @@ static int info(void)
 	return 0;
 }
 
-static int start(const char *mode)
+static int set_mode(const char *mode)
 {
 	int full = mode && !strcmp(mode, "1080p");
 
 	if (mode && !full && strcmp(mode, "720p"))
 		return fprintf(stderr, "hdmi-test: mode is 720p or 1080p\n"), 1;
-	if (ioctl(fd, HMB_HDMI_START, full ? HMB_HDMI_1080P : HMB_HDMI_720P))
-		return fail("start (see the messages above, or dmesg)");
-	return 0;
+	if (geometry())
+		return fail("geometry");
+	var.xres = full ? 1920 : 1280;
+	var.yres = full ? 1080 : 720;
+	var.yoffset = 0;
+	var.activate = FB_ACTIVATE_NOW | FB_ACTIVATE_FORCE;
+	return ioctl(fd, FBIOPUT_VSCREENINFO, &var) ? fail("mode") : 0;
+}
+
+static int power_on(void)
+{
+	return ioctl(fd, HMB_HDMI_START) ? fail("start (see the messages above, or dmesg)") : 0;
+}
+
+static int start(const char *mode)
+{
+	screen_for(KD_GRAPHICS);
+	ioctl(fd, HMB_HDMI_STOP);
+	return set_mode(mode) || power_on();
+}
+
+/* Back to the text console; starts the output if it is off */
+static int terminal(const char *mode)
+{
+	struct hmb_hdmi_status s;
+
+	if (ioctl(fd, HMB_HDMI_STATUS, &s))
+		return fail("status");
+	screen_for(KD_TEXT);
+	if (set_mode(mode ? mode : s.running && s.mode == HMB_HDMI_720P ? "720p" : "1080p"))
+		return 1;
+	return s.running ? 0 : power_on();
 }
 
 static int draw(const char *name)
@@ -284,6 +331,7 @@ static int draw(const char *name)
 	mem = mmap(NULL, fix.smem_len, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 	if (mem == MAP_FAILED)
 		return fail("mmap");
+	screen_for(KD_GRAPHICS);
 	begin = now();
 	if (pattern(name))
 		return fprintf(stderr, "hdmi-test: unknown pattern '%s'\n", name), 1;
@@ -304,6 +352,7 @@ static int usage(void)
 	for (i = 0; i < COUNT; i++)
 		printf(" %s", PATTERNS[i].name);
 	printf("\n"
+	       "hdmi-test terminal [720p|1080p]            back to the command line on the screen\n"
 	       "hdmi-test hold <seconds>                   keep checking the picture memory\n"
 	       "hdmi-test info | stop\n"
 	       "hdmi-test read <address> [count]           show clock or display registers\n"
@@ -326,6 +375,8 @@ int main(int argc, char **argv)
 		return start(a);
 	if (!strcmp(cmd, "run"))
 		return start(a) || draw("bars") || info();
+	if (!strcmp(cmd, "terminal"))
+		return terminal(a);
 	if (!strcmp(cmd, "draw") && a)
 		return draw(a);
 	if (!strcmp(cmd, "stop"))

@@ -22,7 +22,7 @@ struct hmb_hdmi_reg {
 	__u32 value;
 };
 
-#define HMB_HDMI_START		_IO('H', 1)	/* argument: HMB_HDMI_720P or HMB_HDMI_1080P */
+#define HMB_HDMI_START		_IO('H', 1)	/* in the mode set with FBIOPUT_VSCREENINFO */
 #define HMB_HDMI_STOP		_IO('H', 2)
 #define HMB_HDMI_STATUS		_IOR('H', 3, struct hmb_hdmi_status)
 /* Clock and display registers only; EFAULT when the hardware does not answer */

@@ -8,7 +8,7 @@ fbdev = pathlib.Path(sys.argv[1]) / "drivers/video/fbdev"
 KCONFIG = '''config HMB_HDMI
 	bool "HMB2260 HDMI test driver"
 	depends on FB
-	select FB_IOMEM_HELPERS
+	select FB_SYSMEM_HELPERS
 
 config HMB_HDMI_MOCK
 	bool "Imitate the display hardware (tests only)"
@@ -23,9 +23,11 @@ for name in ("hmb_hdmi.c", "hmb_hdmi.h", "bcm7429_modes.h"):
         shutil.copyfile(here / name, fbdev / name)
 
 text = (fbdev / "Kconfig").read_text()
-if "HMB_HDMI" not in text:
-    assert text.count(ANCHOR) == 1
-    (fbdev / "Kconfig").write_text(text.replace(ANCHOR, KCONFIG + ANCHOR))
+assert text.count(ANCHOR) == 1
+if KCONFIG + ANCHOR not in text:
+    before, after = text.split(ANCHOR)
+    before = before.split("config HMB_HDMI\n")[0]        # drop an older version of ours
+    (fbdev / "Kconfig").write_text(before + KCONFIG + ANCHOR + after)
 text = (fbdev / "Makefile").read_text()
 if "HMB_HDMI" not in text:
     (fbdev / "Makefile").write_text(text.rstrip("\n") + "\nobj-$(CONFIG_HMB_HDMI)\t\t+= hmb_hdmi.o\n")

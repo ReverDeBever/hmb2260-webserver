@@ -1,10 +1,12 @@
-# HDMI test for the HMB2260
+# HDMI for the HMB2260
 
-A small framebuffer driver and a test program that show a picture over HDMI. This is a separate
-version of the Linux image: the normal website version and the ESP32 program do not contain it.
-There is no text console, login screen or graphical interface.
+A small framebuffer driver that puts the box's command line on a TV, and a program that shows test
+pictures. This is a separate version of the Linux image: the normal website version and the ESP32
+program do not contain it. The website works in both.
 
 **Status: works on a real HMB2260** at 720p and 1080p.
+
+![The command line, copied from the box's display memory](../../docs/hdmi-terminal.png)
 
 ## Try it
 
@@ -15,14 +17,27 @@ The image is loaded into the box's memory over the serial cable. Nothing is writ
 2. Connect the HDMI cable. In the Serial Monitor, type `!stop` and then `reboot`, and wait for `CFE>`.
    Close the Serial Monitor.
 3. Load it from Windows, which takes about 5 minutes: `linux\upload-linux.ps1 -Image out-hdmi`
-4. Open the Serial Monitor again and type `hdmi-test run`.
+4. The command line appears on the TV. Open the Serial Monitor again to type.
 
 To return to the normal version, restart the ESP32 and then the box.
+
+## The terminal
+
+There is one command line, visible in two places. Type it in the Serial Monitor; the TV shows the same
+text. At 1080p there is room for 120 columns and 33 lines. `!c` is Ctrl+C, as always.
+
+- Kernel messages go to serial only.
+- A USB keyboard does not work: this version has no USB support.
+- There is no password. Everyone who sees the TV can read along.
+- If HDMI does not start, the command line over serial works as usual.
+
+## Test pictures
 
 | Command | Effect |
 |---|---|
 | `hdmi-test run [720p\|1080p]` | start the output, draw colour bars and show the details |
 | `hdmi-test start [720p\|1080p]` | only start the output |
+| `hdmi-test terminal [720p\|1080p]` | back to the command line, or change its resolution |
 | `hdmi-test draw <pattern>` | `bars` `rgb` `gradient` `shapes` `red` `green` `blue` `white` `grey` `black` |
 | `hdmi-test info` | mode, pixel format, memory address, connected screen, measured refresh rate |
 | `hdmi-test hold <seconds>` | keep checking that the picture memory does not change |
@@ -31,8 +46,8 @@ To return to the normal version, restart the ESP32 and then the box.
 | `hdmi-test write <address> <value>` | change one |
 | `hdmi-test watch <address> <count> [seconds]` | show which registers change |
 
-Other programs can use `/dev/fb0` in the usual way: start the output, then `mmap` it and write
-32-bit pixels, `0x00RRGGBB`. Use `FBIOGET_FSCREENINFO` for the length of a line.
+Other programs can use `/dev/fb0` in the usual way: set `/dev/tty1` to `KD_GRAPHICS` so the terminal
+keeps off the screen, then `mmap` it and write 32-bit pixels, `0x00RRGGBB`, from line `yoffset` on.
 
 ## What was found out
 
@@ -56,6 +71,9 @@ memory -> GFD_0 -> CMP_0 -> VEC -> HDMI_TX -> HDMI_TX PHY -> connector
           feeder   compositor  timing  transmitter  outputs
 ```
 
+`init` starts `hdmi-term`, which switches HDMI on, runs the shell in a pseudo terminal and copies its
+text to `/dev/tty1` (the TV) and to serial. Linux's own text console (fbcon) draws the letters.
+
 `HMB_HDMI_START` on `/dev/fb0` does the following, and reports each step on the serial console:
 
 1. Switch on the clocks, then read one register of all nine blocks. If one does not answer, stop.
@@ -65,6 +83,10 @@ memory -> GFD_0 -> CMP_0 -> VEC -> HDMI_TX -> HDMI_TX PHY -> connector
 4. Clear the InfoFrame memory and send only the message that describes the picture.
 5. Give RDC a list of register writes that it repeats at every vertical sync. This keeps the feeder
    reading the picture from memory.
+
+For the text console the kernel draws in cached memory and writes the changes back at once, as the
+port does. Scrolling moves the start address in the RDC list, so only the new line is drawn. That
+gives about 600 lines per second at 1080p.
 
 Differences from the port's driver that turned out to matter on this box:
 
@@ -86,7 +108,7 @@ Registers found by experiment, not from documentation:
 | `106a0890` | the port calls this a wire order for its circuit board; changing it had no visible effect here |
 
 Safety: the driver can only reach clock and display registers. The flash controller is out of its
-reach, and it does nothing until a program asks for it. In this test version a kernel error restarts
+reach, and it does nothing until a program asks for it; here `hdmi-term` does so at start-up. In this test version a kernel error restarts
 the box.
 
 ## What was tested, and how
@@ -99,6 +121,9 @@ the box.
 | 720p colour bars, also at the first start after power-up | yes | | **yes, seen on a screen** |
 | 1080p shapes: right colours, all four edges visible | yes | | **yes, seen on a screen** |
 | 60 seconds steady at 1080p, while the website served 29,465 pages without an error | yes | | **yes** |
+| Terminal: text readable on the TV | yes | | **yes, seen on a screen** |
+| Terminal: typing, scrolling, Ctrl+C, restart, switching to pictures and back | yes | yes | **yes** |
+| Scrolled text is pixel for pixel equal to freshly drawn text | yes | yes | **yes** |
 | Refresh rate 59.94 Hz in both modes | yes | | **yes, measured in the transmitter** |
 | Picture returns after unplugging and plugging in the cable | | | **yes** |
 
@@ -114,4 +139,4 @@ The emulator does not have this display hardware. Its tests say nothing about a 
 - During one cable test the network and part of the display hardware stopped until the box was
   restarted, while cables were being moved. It did not happen again when only the HDMI cable was
   pulled. The cause was not found.
-- Longer tests than a few minutes have not been done.
+- The longest run so far was a little over an hour.

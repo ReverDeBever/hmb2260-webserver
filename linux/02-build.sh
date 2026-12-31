@@ -30,6 +30,7 @@ elif [ "${1:-}" = hdmi ]; then
     # Separate variant with the HDMI test driver and hdmi-test; the ESP32 version stays as it is
     B=$HMB/build-hdmi
     OUT="$HERE/out-hdmi"
+    DEFS=('-DSHELL="/bin/hdmi-term"')
     EXTRA=$(cat "$HERE/hdmi/kernel.config")
     python3 "$HERE/hdmi/add-hdmi.py" $SRC
 fi
@@ -50,11 +51,17 @@ $CC -EL -mabi=32 -march=mips32 -Os -Wall -static -nostdlib -nostdinc -fno-stack-
     -include $SRC/tools/include/nolibc/nolibc.h "${DEFS[@]}" -o $B/init "$HERE/init.c"
 ${CROSS_COMPILE}strip $B/init
 if [ "${1:-}" = hdmi ]; then
-    $HMB/cli/musl/bin/musl-gcc -EL -mabi=32 -march=mips32 -mfp32 -static -no-pie -fno-pic -Os -Wall -Wextra \
-        -U_FORTIFY_SOURCE -fno-stack-protector -idirafter $B/hdr/include -o $B/hdmi-test "$HERE/hdmi/hdmi-test.c"
-    ${CROSS_COMPILE}strip $B/hdmi-test
-    NODES="nod /dev/fb0 0600 0 0 c 29 0"
-    FILES="file /bin/hdmi-test $B/hdmi-test 0755 0 0"
+    for p in hdmi-test hdmi-term; do
+        $HMB/cli/musl/bin/musl-gcc -EL -mabi=32 -march=mips32 -mfp32 -static -no-pie -fno-pic -Os -Wall -Wextra \
+            -U_FORTIFY_SOURCE -fno-stack-protector -idirafter $B/hdr/include -o $B/$p "$HERE/hdmi/$p.c"
+        ${CROSS_COMPILE}strip $B/$p
+        FILES+="file /bin/$p $B/$p 0755 0 0"$'\n'
+    done
+    NODES="nod /dev/fb0 0600 0 0 c 29 0
+nod /dev/tty1 0600 0 0 c 4 1
+nod /dev/vcs1 0600 0 0 c 7 1
+nod /dev/ptmx 0666 0 0 c 5 2
+dir /dev/pts 0755 0 0"
 fi
 rm -rf $B/www && cp -r "$HERE/www" $B/www && cp "$HERE/etc/profile" $B/profile
 {
